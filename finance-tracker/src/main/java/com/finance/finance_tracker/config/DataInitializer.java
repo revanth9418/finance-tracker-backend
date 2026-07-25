@@ -2,6 +2,7 @@ package com.finance.finance_tracker.config;
 
 import com.finance.finance_tracker.model.Account;
 import com.finance.finance_tracker.model.AccountType;
+import com.finance.finance_tracker.model.AppUser;
 import com.finance.finance_tracker.model.BillReminder;
 import com.finance.finance_tracker.model.Budget;
 import com.finance.finance_tracker.model.Category;
@@ -11,12 +12,14 @@ import com.finance.finance_tracker.model.SavingsGoal;
 import com.finance.finance_tracker.model.Transaction;
 import com.finance.finance_tracker.model.TransactionType;
 import com.finance.finance_tracker.repository.AccountRepository;
+import com.finance.finance_tracker.repository.AppUserRepository;
 import com.finance.finance_tracker.repository.BillReminderRepository;
 import com.finance.finance_tracker.repository.BudgetRepository;
 import com.finance.finance_tracker.repository.RecurringTransactionRepository;
 import com.finance.finance_tracker.repository.SavingsGoalRepository;
 import com.finance.finance_tracker.repository.TransactionRepository;
 import org.springframework.boot.CommandLineRunner;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
@@ -25,24 +28,40 @@ import java.time.YearMonth;
 
 @Component
 public class DataInitializer implements CommandLineRunner {
+	private static final String DEMO_EMAIL = "demo@gmail.com";
+	private static final String DEMO_PASSWORD = "admin";
+
 	private final AccountRepository accountRepository;
 	private final TransactionRepository transactionRepository;
 	private final BudgetRepository budgetRepository;
 	private final SavingsGoalRepository savingsGoalRepository;
 	private final BillReminderRepository billReminderRepository;
 	private final RecurringTransactionRepository recurringTransactionRepository;
+	private final AppUserRepository appUserRepository;
+	private final PasswordEncoder passwordEncoder;
 
-	public DataInitializer(AccountRepository accountRepository, TransactionRepository transactionRepository, BudgetRepository budgetRepository, SavingsGoalRepository savingsGoalRepository, BillReminderRepository billReminderRepository, RecurringTransactionRepository recurringTransactionRepository) {
+	public DataInitializer(
+			AccountRepository accountRepository,
+			TransactionRepository transactionRepository,
+			BudgetRepository budgetRepository,
+			SavingsGoalRepository savingsGoalRepository,
+			BillReminderRepository billReminderRepository,
+			RecurringTransactionRepository recurringTransactionRepository,
+			AppUserRepository appUserRepository,
+			PasswordEncoder passwordEncoder) {
 		this.accountRepository = accountRepository;
 		this.transactionRepository = transactionRepository;
 		this.budgetRepository = budgetRepository;
 		this.savingsGoalRepository = savingsGoalRepository;
 		this.billReminderRepository = billReminderRepository;
 		this.recurringTransactionRepository = recurringTransactionRepository;
+		this.appUserRepository = appUserRepository;
+		this.passwordEncoder = passwordEncoder;
 	}
 
 	@Override
 	public void run(String... args) {
+		seedDemoUser();
 		if (accountRepository.count() > 0) {
 			return;
 		}
@@ -97,6 +116,17 @@ public class DataInitializer implements CommandLineRunner {
 		recurring.setNextRunDate(LocalDate.now().plusDays(5));
 		recurring.setAccountId(checking.getId());
 		recurringTransactionRepository.save(recurring);
+	}
+
+	private void seedDemoUser() {
+		if (appUserRepository.existsByEmailIgnoreCase(DEMO_EMAIL)) {
+			return;
+		}
+		AppUser demoUser = new AppUser();
+		demoUser.setEmail(DEMO_EMAIL);
+		demoUser.setPassword(passwordEncoder.encode(DEMO_PASSWORD));
+		demoUser.setName("Demo User");
+		appUserRepository.save(demoUser);
 	}
 
 	private void addTransaction(String description, String amount, TransactionType type, Category category, Long accountId, LocalDate date) {

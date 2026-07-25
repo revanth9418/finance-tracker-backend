@@ -1,5 +1,7 @@
 package com.finance.finance_tracker.model;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
+
 public enum Category {
 	FOOD,
 	TRANSPORT,
@@ -11,5 +13,13 @@ public enum Category {
 	EDUCATION,
 	SAVINGS,
 	SALARY,
-	OTHER
+	OTHER;
+
+	@JsonCreator
+	public static Category from(String value) {
+		if (value == null || value.isBlank()) {
+			return null;
+		}
+		return Category.valueOf(value.trim().toUpperCase());
+	}
 }

@@ -2,9 +2,27 @@ const categories = ["FOOD", "TRANSPORT", "ENTERTAINMENT", "HOUSING", "UTILITIES"
 const types = ["EXPENSE", "INCOME"];
 const accountTypes = ["CHECKING", "SAVINGS", "CREDIT_CARD", "CASH", "INVESTMENT"];
 const recurrenceFrequencies = ["MONTHLY", "WEEKLY"];
+const AUTH_TOKEN_KEY = "financeAuthToken";
 let accounts = [];
 let expensePie;
 let monthlyBar;
+
+function getAuthToken() {
+  return localStorage.getItem(AUTH_TOKEN_KEY);
+}
+
+function captureTokenFromUrl() {
+  const params = new URLSearchParams(window.location.search);
+  const token = params.get("token");
+  if (!token) {
+    return;
+  }
+  localStorage.setItem(AUTH_TOKEN_KEY, token);
+  params.delete("token");
+  const query = params.toString();
+  const nextUrl = `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`;
+  window.history.replaceState({}, "", nextUrl);
+}
 
 const money = value => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(Number(value || 0));
 const today = () => new Date().toISOString().slice(0, 10);
@@ -24,10 +42,16 @@ function monthBounds(month) {
 }
 
 async function api(path, options = {}) {
+  const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
+  const token = getAuthToken();
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  const { headers: _ignoredHeaders, ...fetchOptions } = options;
   const response = await fetch(path, {
-    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
-    credentials: "include",
-    ...options
+    ...fetchOptions,
+    headers,
+    credentials: "include"
   });
   if (!response.ok) throw new Error(await response.text());
   const contentType = response.headers.get("content-type") || "";
@@ -35,16 +59,15 @@ async function api(path, options = {}) {
 }
 
 async function startGoogleAuth() {
-  const data = await api("/api/auth/login");
-  window.location.href = data.authorizationUrl;
+  window.location.href = "http://localhost:8080/oauth2/authorization/google";
 }
 
 async function startGoogleSignup() {
-  const data = await api("/api/auth/signup");
-  window.location.href = data.authorizationUrl;
+  window.location.href = "http://localhost:8080/oauth2/authorization/google";
 }
 
 async function logout() {
+  localStorage.removeItem(AUTH_TOKEN_KEY);
   await api("/api/auth/logout", { method: "POST" });
   window.location.reload();
 }
@@ -346,6 +369,7 @@ function setDefaults() {
 }
 
 async function init() {
+  captureTokenFromUrl();
   document.getElementById("activeMonth").value = currentMonth();
   document.getElementById("loginButton").addEventListener("click", startGoogleAuth);
   document.getElementById("signupButton").addEventListener("click", startGoogleSignup);
