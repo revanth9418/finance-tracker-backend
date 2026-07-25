@@ -1,0 +1,7 @@
+.idea/
+*.iml
+*.log
+replay_pid*.log
+hs_err_pid*.log
+target/
+finance-tracker/target/
