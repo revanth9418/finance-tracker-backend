@@ -116,13 +116,13 @@ function bindForm(id, path, afterSubmit) {
 async function loadDashboard() {
   const month = document.getElementById("activeMonth").value;
   const data = await api(`/api/dashboard?month=${month}`);
-  document.getElementById("income").textContent = money(data.income);
-  document.getElementById("expenses").textContent = money(data.expenses);
-  document.getElementById("balance").textContent = money(data.balance);
+  document.getElementById("income").textContent = money(data.monthlyIncome);
+  document.getElementById("expenses").textContent = money(data.monthlyExpenses);
+  document.getElementById("balance").textContent = money(data.totalBalance);
   document.getElementById("remainingBudget").textContent = money(data.remainingBudget);
   document.getElementById("alerts").innerHTML = data.alerts.map(alert => `<div class="alert">${escapeHtml(alert)}</div>`).join("");
   renderBudgetComparison(data.budgetComparisons);
-  renderCharts(data.expensesByCategory, data.monthlySpending);
+  renderCharts(data.expensesByCategory, data.incomeVsExpenses);
 }
 
 function renderBudgetComparison(items) {
@@ -138,20 +138,29 @@ function renderBudgetComparison(items) {
   `).join("");
 }
 
-function renderCharts(expensesByCategory, monthlySpending) {
+function renderCharts(expensesByCategory, incomeVsExpenses) {
   if (expensePie) expensePie.destroy();
   if (monthlyBar) monthlyBar.destroy();
+  const categoryLabels = (expensesByCategory || []).map(item => item.category);
+  const categoryValues = (expensesByCategory || []).map(item => item.amount);
   expensePie = new Chart(document.getElementById("expensePie"), {
     type: "pie",
     data: {
-      labels: Object.keys(expensesByCategory),
-      datasets: [{ data: Object.values(expensesByCategory), backgroundColor: ["#147a63", "#d97706", "#2563eb", "#be123c", "#7c3aed", "#475467"] }]
+      labels: categoryLabels,
+      datasets: [{ data: categoryValues, backgroundColor: ["#147a63", "#d97706", "#2563eb", "#be123c", "#7c3aed", "#475467"] }]
     }
   });
+  const months = (incomeVsExpenses || []).map(item => item.month);
   monthlyBar = new Chart(document.getElementById("monthlyBar"), {
     type: "bar",
-    data: { labels: Object.keys(monthlySpending), datasets: [{ label: "Spending", data: Object.values(monthlySpending), backgroundColor: "#147a63" }] },
-    options: { plugins: { legend: { display: false } } }
+    data: {
+      labels: months,
+      datasets: [
+        { label: "Income", data: (incomeVsExpenses || []).map(item => item.income), backgroundColor: "#147a63" },
+        { label: "Expenses", data: (incomeVsExpenses || []).map(item => item.expenses), backgroundColor: "#be123c" }
+      ]
+    },
+    options: { plugins: { legend: { display: true } } }
   });
 }
 

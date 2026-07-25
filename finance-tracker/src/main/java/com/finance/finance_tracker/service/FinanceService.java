@@ -2,10 +2,13 @@ package com.finance.finance_tracker.service;
 
 import com.finance.finance_tracker.dto.AccountBalance;
 import com.finance.finance_tracker.dto.BudgetComparison;
+import com.finance.finance_tracker.dto.CategoryExpense;
 import com.finance.finance_tracker.dto.DashboardSummary;
+import com.finance.finance_tracker.dto.MonthlyIncomeExpense;
 import com.finance.finance_tracker.dto.RestoreRequest;
 import com.finance.finance_tracker.dto.TransferRequest;
 import com.finance.finance_tracker.model.Account;
+import com.finance.finance_tracker.model.AccountType;
 import com.finance.finance_tracker.model.BillReminder;
 import com.finance.finance_tracker.model.BillStatus;
 import com.finance.finance_tracker.model.Budget;
@@ -164,22 +167,40 @@ public class FinanceService {
 		return List.of(transactionRepository.save(out), transactionRepository.save(in));
 	}
 
+	@Transactional
+	public DashboardSummary prepareDashboard(String month) {
+		seedDashboardSampleDataIfEmpty();
+		return dashboard(month);
+	}
+
 	public DashboardSummary dashboard(String month) {
 		YearMonth targetMonth = month == null || month.isBlank() ? YearMonth.now() : YearMonth.parse(month);
 		LocalDate start = targetMonth.atDay(1);
 		LocalDate end = targetMonth.atEndOfMonth();
 		List<Transaction> monthly = transactionRepository.findByTransactionDateBetween(start, end);
-		BigDecimal income = sum(monthly, TransactionType.INCOME);
-		BigDecimal expenses = sum(monthly, TransactionType.EXPENSE);
+		BigDecimal monthlyIncome = sum(monthly, TransactionType.INCOME);
+		BigDecimal monthlyExpenses = sum(monthly, TransactionType.EXPENSE);
 		List<BudgetComparison> comparisons = budgetComparison(targetMonth.toString());
 		BigDecimal totalBudget = comparisons.stream().map(BudgetComparison::budgeted).reduce(BigDecimal.ZERO, BigDecimal::add);
-		BigDecimal remainingBudget = totalBudget.subtract(expenses);
-		Map<String, BigDecimal> expensesByCategory = expenseBreakdown(monthly);
-		Map<String, BigDecimal> monthlySpending = monthlySpendingTrend();
+		BigDecimal remainingBudget = totalBudget.subtract(monthlyExpenses);
 		List<AccountBalance> accounts = accountBalances();
+		BigDecimal totalBalance = accounts.stream()
+				.map(AccountBalance::balance)
+				.reduce(BigDecimal.ZERO, BigDecimal::add);
 		List<String> alerts = new ArrayList<>(budgetAlerts(comparisons, targetMonth));
 		alerts.addAll(billAlerts());
-		return new DashboardSummary(income, expenses, income.subtract(expenses), totalBudget, remainingBudget, comparisons, expensesByCategory, monthlySpending, accounts, alerts);
+		return new DashboardSummary(
+				totalBalance,
+				monthlyIncome,
+				monthlyExpenses,
+				incomeVsExpensesTrend(targetMonth),
+				categoryExpenses(monthly),
+				totalBudget,
+				remainingBudget,
+				comparisons,
+				accounts,
+				alerts
+		);
 	}
 
 	public List<BudgetComparison> budgetComparison(String month) {
@@ -274,6 +295,21 @@ public class FinanceService {
 			YearMonth month = current.minusMonths(index);
 			BigDecimal spent = sum(transactionRepository.findByTransactionDateBetween(month.atDay(1), month.atEndOfMonth()), TransactionType.EXPENSE);
 			trend.put(month.toString(), spent);
+		}
+		return trend;
+	}
+
+	public List<MonthlyIncomeExpense> incomeVsExpensesTrend(YearMonth endMonth) {
+		YearMonth current = endMonth == null ? YearMonth.now() : endMonth;
+		List<MonthlyIncomeExpense> trend = new ArrayList<>();
+		for (int index = 5; index >= 0; index--) {
+			YearMonth month = current.minusMonths(index);
+			List<Transaction> transactions = transactionRepository.findByTransactionDateBetween(month.atDay(1), month.atEndOfMonth());
+			trend.add(new MonthlyIncomeExpense(
+					month.toString(),
+					sum(transactions, TransactionType.INCOME),
+					sum(transactions, TransactionType.EXPENSE)
+			));
 		}
 		return trend;
 	}
@@ -588,6 +624,74 @@ public class FinanceService {
 		return transactions.stream()
 				.filter(transaction -> transaction.getType() == TransactionType.EXPENSE)
 				.collect(Collectors.groupingBy(transaction -> transaction.getCategory().name(), LinkedHashMap::new, Collectors.reducing(BigDecimal.ZERO, Transaction::getAmount, BigDecimal::add)));
+	}
+
+	private List<CategoryExpense> categoryExpenses(List<Transaction> transactions) {
+		return expenseBreakdown(transactions).entrySet().stream()
+				.map(entry -> new CategoryExpense(entry.getKey(), entry.getValue()))
+				.toList();
+	}
+
+	private void seedDashboardSampleDataIfEmpty() {
+		if (transactionRepository.count() > 0) {
+			return;
+		}
+
+		Account checking = accountRepository.findAll().stream().findFirst().orElseGet(() -> {
+			Account account = new Account();
+			account.setName("Checking");
+			account.setType(AccountType.CHECKING);
+			account.setOpeningBalance(new BigDecimal("1200.00"));
+			return accountRepository.save(account);
+		});
+
+		if (accountRepository.count() == 1) {
+			Account savings = new Account();
+			savings.setName("Savings");
+			savings.setType(AccountType.SAVINGS);
+			savings.setOpeningBalance(new BigDecimal("3000.00"));
+			accountRepository.save(savings);
+		}
+
+		YearMonth current = YearMonth.now();
+		for (int index = 5; index >= 0; index--) {
+			YearMonth month = current.minusMonths(index);
+			LocalDate salaryDate = month.atDay(1);
+			LocalDate foodDate = month.atDay(Math.min(8, month.lengthOfMonth()));
+			LocalDate transportDate = month.atDay(Math.min(12, month.lengthOfMonth()));
+			LocalDate entertainmentDate = month.atDay(Math.min(18, month.lengthOfMonth()));
+
+			saveSampleTransaction("Salary", new BigDecimal("4200.00"), TransactionType.INCOME, Category.SALARY, checking.getId(), salaryDate);
+			saveSampleTransaction("Groceries", new BigDecimal(180 + (index * 12)), TransactionType.EXPENSE, Category.FOOD, checking.getId(), foodDate);
+			saveSampleTransaction("Transport", new BigDecimal(50 + (index * 5)), TransactionType.EXPENSE, Category.TRANSPORT, checking.getId(), transportDate);
+			saveSampleTransaction("Entertainment", new BigDecimal(40 + (index * 3)), TransactionType.EXPENSE, Category.ENTERTAINMENT, checking.getId(), entertainmentDate);
+		}
+
+		if (budgetRepository.count() == 0) {
+			upsertBudget(current.toString(), Category.FOOD, new BigDecimal("600.00"));
+			upsertBudget(current.toString(), Category.TRANSPORT, new BigDecimal("180.00"));
+			upsertBudget(current.toString(), Category.ENTERTAINMENT, new BigDecimal("220.00"));
+			upsertBudget(current.toString(), Category.UTILITIES, new BigDecimal("300.00"));
+		}
+	}
+
+	private void saveSampleTransaction(
+			String description,
+			BigDecimal amount,
+			TransactionType type,
+			Category category,
+			Long accountId,
+			LocalDate date) {
+		Transaction transaction = new Transaction();
+		transaction.setDescription(description);
+		transaction.setAmount(amount);
+		transaction.setType(type);
+		transaction.setCategory(category);
+		transaction.setAccountId(accountId);
+		transaction.setTransactionDate(date);
+		transaction.setRecurring(false);
+		transaction.setRecurrenceFrequency(RecurrenceFrequency.MONTHLY);
+		transactionRepository.save(transaction);
 	}
 
 	private BigDecimal netForAccount(Long accountId, List<Transaction> transactions) {
